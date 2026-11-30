@@ -110,6 +110,14 @@ def addonPacks = ['proot', 'directaudio', 'tracking', 'xbox', 'comet', 'butler',
     }
     [(name): [sha256: digest.digest().encodeHex().toString(), size: pack.length()]]
 }
+// Playden fork: the official app downloads its add-on packs from DroidDeck's own releases by
+// digest, which never hold this build's Xbox pack (it carries the Playden backend commands).
+// Bundle that one pack; AddonPack.bundled() reads assets/packs/<name>.tar.zst first.
+def bundledPacksDir = layout.buildDirectory.dir('bundled-packs')
+def bundleXboxPack = tasks.register('bundleXboxPack', Copy) {
+    from(file('build/packs')) { include 'xbox.tar.zst' }
+    into(bundledPacksDir.map { it.dir('packs') })
+}
 def desktopRemovalSources = new groovy.json.JsonSlurper().parse(file('src/main/assets/desktop-removal/sources.json'))
 if (desktopRemovalSources.archives[desktopKde.DESKTOP_KDE_TAG] != desktopKde.DESKTOP_KDE_SHA256) {
     throw new GradleException('Desktop removal inventories do not match the pinned archive')
@@ -199,6 +207,9 @@ android {
         release {
             minifyEnabled false
             signingConfig signingConfigs.testkey
+            // Playden fork: installs beside the official DroidDeck, whose release key this build cannot use.
+            applicationIdSuffix '.playden'
+            resValue 'string', 'app_name', 'DroidDeck Playden'
         }
     }
 
@@ -300,6 +311,8 @@ if (uvcDir) {
     android.sourceSets.main.assets.srcDir(layout.buildDirectory.dir('uvcAssets'))
 }
 tasks.named('preBuild').configure { dependsOn(stageRuntimeAssets) }
+android.sourceSets.main.assets.srcDir(bundledPacksDir)
+tasks.named('preBuild').configure { dependsOn(bundleXboxPack) }
 
 android.sourceSets.main.java.srcDir(rootProject.file('shortcuts/src/protocol/java'))
 def stageShortcuts = tasks.register('stageShortcuts', Copy) {
