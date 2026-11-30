@@ -3810,6 +3810,9 @@
     <string name="game_install_date">설치됨</string>
     <string name="stores_xbox_update">업데이트 / 확인</string>
     <string name="stores_xbox_manage">콘텐츠 관리</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">업데이트하기 전에 이 Xbox 게임을 닫으세요.</string>
     <string name="stores_xbox_content_title">Xbox 콘텐츠</string>
     <string name="stores_xbox_content_none">이 게임에 사용할 수 있는 라이선스된 PC 콘텐츠 패키지가 없습니다.</string>

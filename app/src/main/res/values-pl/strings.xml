@@ -3917,6 +3917,9 @@
     <string name="game_install_date">Zainstalowane</string>
     <string name="stores_xbox_update">Aktualizuj / zweryfikuj</string>
     <string name="stores_xbox_manage">Zarządzaj zawartością</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Zamknij tę grę Xbox przed aktualizacją.</string>
     <string name="stores_xbox_content_title">Zawartość Xbox</string>
     <string name="stores_xbox_content_none">Dla tej gry nie ma licencjonowanych pakietów zawartości na PC.</string>

@@ -3810,6 +3810,9 @@
     <string name="game_install_date">Đã cài</string>
     <string name="stores_xbox_update">Cập nhật / xác minh</string>
     <string name="stores_xbox_manage">Quản lý nội dung</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Hãy đóng trò chơi Xbox này trước khi cập nhật.</string>
     <string name="stores_xbox_content_title">Nội dung Xbox</string>
     <string name="stores_xbox_content_none">Không có gói nội dung PC có giấy phép cho trò chơi này.</string>

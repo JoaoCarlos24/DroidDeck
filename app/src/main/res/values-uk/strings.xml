@@ -3917,6 +3917,9 @@
     <string name="game_install_date">Встановлено</string>
     <string name="stores_xbox_update">Оновити / перевірити</string>
     <string name="stores_xbox_manage">Керувати вмістом</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Закрийте цю гру Xbox перед оновленням.</string>
     <string name="stores_xbox_content_title">Вміст Xbox</string>
     <string name="stores_xbox_content_none">Для цієї гри немає ліцензованих пакетів вмісту для ПК.</string>

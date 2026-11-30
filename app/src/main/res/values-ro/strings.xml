@@ -3878,6 +3878,9 @@
     <string name="game_install_date">Instalat</string>
     <string name="stores_xbox_update">Actualizează / verifică</string>
     <string name="stores_xbox_manage">Gestionează conținutul</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Închide acest joc Xbox înainte de a-l actualiza.</string>
     <string name="stores_xbox_content_title">Conținut Xbox</string>
     <string name="stores_xbox_content_none">Nu există pachete de conținut PC licențiate pentru acest joc.</string>

@@ -3995,6 +3995,9 @@
     <string name="game_install_date">مثبّت</string>
     <string name="stores_xbox_update">تحديث / تحقق</string>
     <string name="stores_xbox_manage">إدارة المحتوى</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">أغلق لعبة Xbox هذه قبل تحديثها.</string>
     <string name="stores_xbox_content_title">محتوى Xbox</string>
     <string name="stores_xbox_content_none">لا توجد حزم محتوى PC مرخّصة لهذه اللعبة.</string>

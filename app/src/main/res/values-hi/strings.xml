@@ -3839,6 +3839,9 @@
     <string name="game_install_date">इंस्टॉल है</string>
     <string name="stores_xbox_update">अपडेट / सत्यापित करें</string>
     <string name="stores_xbox_manage">कंटेंट प्रबंधित करें</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">अपडेट करने से पहले यह Xbox गेम बंद करें।</string>
     <string name="stores_xbox_content_title">Xbox कंटेंट</string>
     <string name="stores_xbox_content_none">इस गेम के लिए कोई लाइसेंस वाला PC कंटेंट पैकेज उपलब्ध नहीं है।</string>

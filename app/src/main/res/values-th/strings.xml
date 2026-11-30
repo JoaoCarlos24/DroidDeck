@@ -3810,6 +3810,9 @@
     <string name="game_install_date">ติดตั้งแล้ว</string>
     <string name="stores_xbox_update">อัปเดต / ตรวจสอบ</string>
     <string name="stores_xbox_manage">จัดการเนื้อหา</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">ปิดเกม Xbox นี้ก่อนอัปเดต</string>
     <string name="stores_xbox_content_title">เนื้อหา Xbox</string>
     <string name="stores_xbox_content_none">ไม่มีแพ็กเกจเนื้อหา PC ที่มีลิขสิทธิ์สำหรับเกมนี้</string>

@@ -3917,6 +3917,9 @@
     <string name="game_install_date">Nainstalováno</string>
     <string name="stores_xbox_update">Aktualizovat / ověřit</string>
     <string name="stores_xbox_manage">Spravovat obsah</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Před aktualizací tuto hru pro Xbox zavřete.</string>
     <string name="stores_xbox_content_title">Obsah Xbox</string>
     <string name="stores_xbox_content_none">Pro tuto hru nejsou k dispozici žádné licencované balíčky obsahu pro PC.</string>

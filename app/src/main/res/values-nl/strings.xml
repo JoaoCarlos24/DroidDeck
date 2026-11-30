@@ -3839,6 +3839,9 @@
     <string name="game_install_date">Geïnstalleerd</string>
     <string name="stores_xbox_update">Bijwerken / controleren</string>
     <string name="stores_xbox_manage">Inhoud beheren</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Sluit deze Xbox-game voordat je hem bijwerkt.</string>
     <string name="stores_xbox_content_title">Xbox-inhoud</string>
     <string name="stores_xbox_content_none">Er zijn geen gelicentieerde pc-inhoudspakketten voor deze game.</string>

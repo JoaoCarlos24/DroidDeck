@@ -3810,6 +3810,9 @@
     <string name="game_install_date">Dipasang</string>
     <string name="stores_xbox_update">Kemas kini / sahkan</string>
     <string name="stores_xbox_manage">Urus kandungan</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Tutup permainan Xbox ini sebelum mengemas kininya.</string>
     <string name="stores_xbox_content_title">Kandungan Xbox</string>
     <string name="stores_xbox_content_none">Tiada pakej kandungan PC berlesen untuk permainan ini.</string>

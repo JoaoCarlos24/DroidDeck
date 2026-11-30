@@ -1,0 +1,667 @@
+diff --git a/crates/msixvc/src/crypt.rs b/crates/msixvc/src/crypt.rs
+index 79390c7..d61112b 100644
+--- a/crates/msixvc/src/crypt.rs
++++ b/crates/msixvc/src/crypt.rs
+@@ -38,6 +38,11 @@ impl TweakGenerator {
+ pub struct Tweak([u8; 16]);
+ 
+ impl Tweak {
++    /// The 16 tweak bytes: data unit, region id and VDUID prefix, little-endian.
++    pub fn bytes(&self) -> [u8; 16] {
++        self.0
++    }
++
+     fn encrypt(self, tweak_cipher: &Aes128Enc) -> u128 {
+         let mut block = Array(self.0);
+         tweak_cipher.encrypt_block(&mut block);
+diff --git a/crates/msixvc/src/encrypted_image_tests.rs b/crates/msixvc/src/encrypted_image_tests.rs
+index caf5708..621874b 100644
+--- a/crates/msixvc/src/encrypted_image_tests.rs
++++ b/crates/msixvc/src/encrypted_image_tests.rs
+@@ -176,3 +176,59 @@ async fn streaming_encrypted_loopback_file_benchmark() {
+     std::fs::remove_file(target).unwrap();
+     eprintln!("XTS_HTTP_BENCH bytes={length} seconds={seconds:.6} MiBps={:.2}", length as f64 / 1048576.0 / seconds);
+ }
++
++/// The plan another runtime decrypts from (Playden on the PS5) reproduces the
++/// exact tweak inputs. With PLAYDEN_XVC_INTEROP_DIR set, the test also writes a
++/// game folder that prospero-win's tests decrypt with their own XTS code.
++#[test]
++fn launch_image_plan_reproduces_the_tweak_inputs() {
++    let length = 3 * PAGE_SIZE as u64 + 123;
++    let content = SegmentFile { offset: 2 * PAGE_SIZE as u64, length, keep_encrypted: true, data_hashs: vec![] };
++    let stored = content.stored_length().unwrap() as usize;
++    let mut bytes = XvdHeader::buffer();
++    bytes[512..520].copy_from_slice(b"msft-xvd");
++    bytes[528..536].copy_from_slice(&116444736000000000u64.to_le_bytes());
++    bytes[652..656].copy_from_slice(&4u32.to_le_bytes());
++    let header = XvdHeader::try_from_array(&bytes).unwrap();
++    let layout = header.layout();
++    let region = XvcRegionId::Other(0x4a);
++    let id = Uuid::from_bytes_le(std::array::from_fn(|i| 0xa0 + i as u8));
++    // Two leading pages belong to another file in the same section.
++    let units: Vec<u32> = (0..2 + stored / PAGE_SIZE).map(|i| (i * 31 + 9000) as u32).collect();
++    let xvd = XvdFile { header, layout, encrypted_section_infos: vec![EncryptedSectionInfo {
++        section_offset: 0, section_length: (2 * PAGE_SIZE + stored) as u64, header_id: region, vduid: id,
++        data_units: Some(units.clone()), first_segment_index: 0, data_hashs: vec![],
++    }] };
++    let plan = xvd.launch_image_plan(&content).unwrap();
++    assert_eq!(plan.units, units[2..]);
++    assert_eq!(plan.region_id, u32::from_le_bytes(region.to_le_bytes()));
++    assert_eq!(plan.vduid[..], id.to_bytes_le()[..8]);
++
++    let key: [u8; 32] = std::array::from_fn(|i| (i as u8).wrapping_mul(29).wrapping_add(3));
++    let tweak_cipher = Aes128Enc::new((&<[u8; 16]>::try_from(&key[..16]).unwrap()).into());
++    let data_cipher = Aes128Enc::new((&<[u8; 16]>::try_from(&key[16..]).unwrap()).into());
++    let mut plain: Vec<u8> = (0..stored).map(|i| (i * 7 % 253) as u8).collect();
++    plain[..0x400].fill(0);
++    plain[0] = b'M'; plain[1] = b'Z'; plain[0x3c] = 0x80;
++    plain[0x80..0x84].copy_from_slice(b"PE\0\0");
++    plain[0x80 + 24 + 60..0x80 + 24 + 64].copy_from_slice(&0x400u32.to_le_bytes());
++    plain[length as usize..].fill(0);
++    let mut encrypted = plain.clone();
++    for (i, page) in encrypted.chunks_exact_mut(PAGE_SIZE).enumerate() {
++        encrypt_page_xts(page.try_into().unwrap(), TweakGenerator::new(region, id).with_data_unit(plan.units[i]),
++            &tweak_cipher, &data_cipher);
++    }
++    let Some(dir) = std::env::var_os("PLAYDEN_XVC_INTEROP_DIR") else { return };
++    let dir = std::path::PathBuf::from(dir);
++    std::fs::create_dir_all(dir.join("Game")).unwrap();
++    std::fs::write(dir.join("Game/Shipping.exe"), &encrypted).unwrap();
++    std::fs::write(dir.join("expected.bin"), &plain[..length as usize]).unwrap();
++    std::fs::write(dir.join("key.bin"), key).unwrap();
++    std::fs::write(dir.join("playden-xbox.units"),
++        plan.units.iter().flat_map(|u| u.to_le_bytes()).collect::<Vec<_>>()).unwrap();
++    let vduid: String = plan.vduid.iter().map(|b| format!("{b:02x}")).collect();
++    std::fs::write(dir.join("playden-xbox.manifest"), format!(
++        "playden-xbox-manifest\t1\ncontent-id\t{}\nentry\tGame/Shipping.exe\n\
++         image\tGame/Shipping.exe\t{length}\t{:x}\t{vduid}\t0\t{}\n",
++        id.hyphenated(), plan.region_id, plan.units.len())).unwrap();
++}
+diff --git a/crates/msixvc/src/xvd.rs b/crates/msixvc/src/xvd.rs
+index f286e6e..949f3da 100644
+--- a/crates/msixvc/src/xvd.rs
++++ b/crates/msixvc/src/xvd.rs
+@@ -338,6 +338,14 @@ impl StoredPageVerifier<'_> {
+     }
+ }
+ 
++/// See [`XvdFile::launch_image_plan`].
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct LaunchImagePlan {
++    pub region_id: u32,
++    pub vduid: [u8; 8],
++    pub units: Vec<u32>,
++}
++
+ pub struct UserPackageFile {
+     pub offset: u64,
+     pub length: u64,
+@@ -1178,6 +1186,34 @@ impl XvdFile {
+             .await
+     }
+ 
++    /// What another runtime needs to decrypt an image that stays encrypted on
++    /// disk, page by page, as `mount_mem_fd` does: the XTS tweak's region id and
++    /// VDUID bytes, and the data unit of each of the file's pages. No key.
++    pub fn launch_image_plan(&self, sfile: &SegmentFile) -> io::Result<LaunchImagePlan> {
++        let invalid = |message: &str| io::Error::new(ErrorKind::InvalidData, message.to_string());
++        let section = self
++            .encrypted_section_infos
++            .iter()
++            .find(|s| sfile.offset >= s.section_offset && sfile.offset < s.section_offset + s.section_length)
++            .ok_or_else(|| invalid("image is outside every encrypted section"))?;
++        let page_start = (sfile.offset - section.section_offset) / PAGE_SIZE as u64;
++        let page_count = sfile.length.div_ceil(PAGE_SIZE as u64);
++        let mut units = Vec::with_capacity(page_count as usize);
++        for page in page_start..page_start + page_count {
++            units.push(match &section.data_units {
++                Some(all) => *all.get(page as usize).ok_or_else(|| invalid("missing data unit"))?,
++                None => u32::try_from(page).map_err(|_| invalid("page index overflows a data unit"))?,
++            });
++        }
++        let tweak = TweakGenerator::new(section.header_id, section.vduid).with_data_unit(0);
++        let bytes = tweak.bytes();
++        Ok(LaunchImagePlan {
++            region_id: u32::from_le_bytes(bytes[4..8].try_into().unwrap()),
++            vduid: bytes[8..16].try_into().unwrap(),
++            units,
++        })
++    }
++
+     // Reader points to file content
+     pub async fn mount_mem_fd<Writer, Reader, Progress>(
+         &self,
+diff --git a/crates/xodus-cli/src/commands.rs b/crates/xodus-cli/src/commands.rs
+index c23f637..d1abdc0 100644
+--- a/crates/xodus-cli/src/commands.rs
++++ b/crates/xodus-cli/src/commands.rs
+@@ -19,6 +19,8 @@ pub mod session;
+ pub mod library;
+ #[cfg(unix)]
+ pub mod run;
++#[cfg(unix)]
++pub mod playden;
+ pub mod splicense;
+ pub mod msixvc2;
+ pub mod streaming;
+diff --git a/crates/xodus-cli/src/commands/playden.rs b/crates/xodus-cli/src/commands/playden.rs
+new file mode 100644
+index 0000000..720a7b0
+--- /dev/null
++++ b/crates/xodus-cli/src/commands/playden.rs
+@@ -0,0 +1,425 @@
++//! Playden (PS5) companion: export an installed game for the console and
++//! answer the console's launch requests.
++//!
++//! The console never holds the Microsoft account. At each launch it asks this
++//! bridge for the package's content key (fetched from Microsoft's licensing
++//! service for that launch) and decrypts the encrypted executables into
++//! anonymous memory, as `run` does here. XGameRuntime's requests to
++//! xodus-service travel through the same bridge.
++//!
++//! Wire protocol (one TCP connection per request):
++//!   client -> 64-character pairing key, then one op byte:
++//!     'K' + 36-byte content id  -> 0x00 + 32-byte key | 0x01 + u16 LE length + message
++//!     'X'                       -> raw byte pipe to xodus-service's socket
++
++use std::collections::HashMap;
++use std::io::Write;
++use std::path::{Path, PathBuf};
++use std::process::ExitCode;
++use std::sync::Arc;
++
++use msixvc::layout::PAGE_SIZE;
++use msixvc::xvd::{SegmentFile, XvdFile};
++use tokio::io::{AsyncReadExt, AsyncWriteExt};
++use tokio::net::{TcpListener, TcpStream, UnixStream};
++use xodus::tokens::TokenManager;
++
++use crate::commands::run::{merge_plain_launch_files, resolve_package_file};
++use crate::license::get_license;
++
++pub const MANIFEST_NAME: &str = "playden-xbox.manifest";
++pub const UNITS_NAME: &str = "playden-xbox.units";
++pub const BRIDGE_NAME: &str = "playden-xbox.bridge";
++const PAIRING_FILE: &str = "playden-bridge.key";
++pub const DEFAULT_PORT: u16 = 47990;
++
++/// One image the console must decrypt: its path relative to the game folder.
++#[derive(Debug, Clone, PartialEq, Eq)]
++pub struct ExportImage {
++    pub path: String,
++    pub length: u64,
++    pub region_id: u32,
++    pub vduid: [u8; 8],
++    pub units: Vec<u32>,
++}
++
++fn invalid(message: impl Into<String>) -> std::io::Error {
++    std::io::Error::new(std::io::ErrorKind::InvalidData, message.into())
++}
++
++/// Text manifest and units blob, in the format prospero-win's pw_xvc reads.
++pub fn render_manifest(content_id: &str, entry: &str, images: &[ExportImage]) -> std::io::Result<(String, Vec<u8>)> {
++    let mut text = String::from("playden-xbox-manifest\t1\n");
++    text.push_str(&format!("content-id\t{content_id}\nentry\t{entry}\n"));
++    let mut units = Vec::new();
++    let mut first = 0u64;
++    for image in images {
++        if image.path.contains(['\t', '\n', '\\']) || image.path.starts_with('/') {
++            return Err(invalid(format!("unexpected image path {}", image.path)));
++        }
++        if image.units.len() as u64 != image.length.div_ceil(PAGE_SIZE as u64) {
++            return Err(invalid(format!("unit count does not match the length of {}", image.path)));
++        }
++        let vduid: String = image.vduid.iter().map(|b| format!("{b:02x}")).collect();
++        text.push_str(&format!(
++            "image\t{}\t{}\t{:x}\t{}\t{}\t{}\n",
++            image.path, image.length, image.region_id, vduid, first, image.units.len()
++        ));
++        for unit in &image.units {
++            units.extend_from_slice(&unit.to_le_bytes());
++        }
++        first += image.units.len() as u64;
++    }
++    if !images.iter().any(|image| image.path == entry) {
++        return Err(invalid(format!("entry {entry} is not an encrypted image")));
++    }
++    Ok((text, units))
++}
++
++/// The image the game starts from: the one the user named, otherwise a GDK
++/// shipping executable (Binaries/WinGDK/*Shipping.exe), otherwise the only one.
++pub fn choose_entry(images: &[ExportImage], selected: Option<&str>) -> std::io::Result<String> {
++    if let Some(selected) = selected {
++        let selected = selected.replace('\\', "/");
++        let matches: Vec<_> = images.iter().filter(|i| i.path.eq_ignore_ascii_case(&selected)).collect();
++        return match matches.as_slice() {
++            [one] => Ok(one.path.clone()),
++            [] => Err(invalid(format!("{selected} is not an encrypted executable of this game"))),
++            _ => Err(invalid(format!("{selected} is ambiguous"))),
++        };
++    }
++    let exes: Vec<_> = images.iter().filter(|i| i.path.to_ascii_lowercase().ends_with(".exe")).collect();
++    let shipping: Vec<_> = exes
++        .iter()
++        .filter(|i| {
++            let lower = i.path.to_ascii_lowercase();
++            lower.contains("/binaries/wingdk/") && lower.ends_with("shipping.exe")
++        })
++        .collect();
++    match (shipping.as_slice(), exes.as_slice()) {
++        ([one], _) => Ok(one.path.clone()),
++        (_, [one]) => Ok(one.path.clone()),
++        _ => Err(invalid(format!(
++            "choose the executable with --exe; encrypted executables: {}",
++            exes.iter().map(|i| i.path.as_str()).collect::<Vec<_>>().join(", ")
++        ))),
++    }
++}
++
++async fn package_files(source: &Path) -> Result<(XvdFile, HashMap<String, SegmentFile>), Box<dyn std::error::Error>> {
++    let mut file = tokio::fs::File::open(source.join(".xodus-streaming.msixvc")).await.map_err(|e| {
++        invalid(format!("{} is not a game installed by Xodus/DroidDeck ({e})", source.display()))
++    })?;
++    let xvd = XvdFile::parse(&mut file).await?;
++    let mut files = HashMap::new();
++    for (name, entry) in &xvd.parse_user_package_files(&mut file).await? {
++        if name == "SegmentMetadata.bin" {
++            files = xvd.parse_segment_metadata(&mut file, entry).await?;
++        }
++    }
++    if files.is_empty() {
++        files = xvd.parse_ntfs_segment_metadata(&mut file, false).await?;
++    } else if let Ok(plain) = xvd.parse_ntfs_segment_metadata(&mut file, true).await {
++        merge_plain_launch_files(&mut files, plain);
++    }
++    Ok((xvd, files))
++}
++
++pub async fn export(source: String, exe: Option<String>, bridge_host: Option<String>, port: u16) -> ExitCode {
++    let source = PathBuf::from(source);
++    let (xvd, files) = match package_files(&source).await {
++        Ok(found) => found,
++        Err(error) => {
++            eprintln!("Cannot read the package: {error}");
++            return ExitCode::FAILURE;
++        }
++    };
++    let mut images = Vec::new();
++    let mut names: Vec<_> = files.iter().filter(|(_, f)| f.keep_encrypted && f.length > 0).collect();
++    names.sort_by(|a, b| a.0.cmp(b.0));
++    for (name, file) in names {
++        let relative = match resolve_package_file(&source, name) {
++            Ok(relative) => relative,
++            Err(error) => {
++                eprintln!("Missing game file {name}: {error}");
++                return ExitCode::FAILURE;
++            }
++        };
++        let stored = std::fs::metadata(source.join(&relative)).map(|m| m.len()).unwrap_or(0);
++        let expected = file.length.div_ceil(PAGE_SIZE as u64) * PAGE_SIZE as u64;
++        if stored < expected {
++            eprintln!("{name} is incomplete ({stored} of {expected} bytes); finish or repair the installation first");
++            return ExitCode::FAILURE;
++        }
++        let plan = match xvd.launch_image_plan(file) {
++            Ok(plan) => plan,
++            Err(error) => {
++                eprintln!("Cannot plan {name}: {error}");
++                return ExitCode::FAILURE;
++            }
++        };
++        images.push(ExportImage {
++            path: relative.to_string_lossy().replace('\\', "/"),
++            length: file.length,
++            region_id: plan.region_id,
++            vduid: plan.vduid,
++            units: plan.units,
++        });
++    }
++    if images.is_empty() {
++        eprintln!("This game has no encrypted executables; copy it to the console as it is.");
++        return ExitCode::FAILURE;
++    }
++    let entry = match choose_entry(&images, exe.as_deref()) {
++        Ok(entry) => entry,
++        Err(error) => {
++            eprintln!("{error}");
++            return ExitCode::FAILURE;
++        }
++    };
++    let content_id = xvd.content_id().hyphenated().to_string();
++    let (manifest, units) = match render_manifest(&content_id, &entry, &images) {
++        Ok(rendered) => rendered,
++        Err(error) => {
++            eprintln!("{error}");
++            return ExitCode::FAILURE;
++        }
++    };
++    let write = |name: &str, bytes: &[u8]| std::fs::write(source.join(name), bytes);
++    if let Err(error) = write(UNITS_NAME, &units).and_then(|_| write(MANIFEST_NAME, manifest.as_bytes())) {
++        eprintln!("Cannot write the export files: {error}");
++        return ExitCode::FAILURE;
++    }
++    if let Some(host) = bridge_host {
++        let key = match pairing_key() {
++            Ok(key) => key,
++            Err(error) => {
++                eprintln!("Cannot create the pairing key: {error}");
++                return ExitCode::FAILURE;
++            }
++        };
++        if host.parse::<std::net::Ipv4Addr>().is_err() {
++            eprintln!("--bridge-host must be this phone's IPv4 address on the home network");
++            return ExitCode::FAILURE;
++        }
++        if let Err(error) = write(BRIDGE_NAME, format!("host\t{host}\nport\t{port}\nkey\t{key}\n").as_bytes()) {
++            eprintln!("Cannot write {BRIDGE_NAME}: {error}");
++            return ExitCode::FAILURE;
++        }
++    }
++    println!("Exported {} encrypted image(s); the console starts {entry}.", images.len());
++    println!("Content id {content_id}. Copy the whole folder to the console; nothing in it is decrypted.");
++    ExitCode::SUCCESS
++}
++
++fn config_dir() -> std::io::Result<PathBuf> {
++    let base = std::env::var_os("XDG_CONFIG_HOME")
++        .map(PathBuf::from)
++        .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".config")))
++        .ok_or_else(|| invalid("neither XDG_CONFIG_HOME nor HOME is set"))?;
++    Ok(base.join("xodus"))
++}
++
++/// The pairing key the console must present; created once, owner-only.
++pub fn pairing_key() -> std::io::Result<String> {
++    use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
++    let dir = config_dir()?;
++    std::fs::create_dir_all(&dir)?;
++    let path = dir.join(PAIRING_FILE);
++    if let Ok(existing) = std::fs::read_to_string(&path) {
++        let existing = existing.trim().to_string();
++        if existing.len() == 64 && existing.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
++            return Ok(existing);
++        }
++    }
++    let mut random = [0u8; 32];
++    std::io::Read::read_exact(&mut std::fs::File::open("/dev/urandom")?, &mut random)?;
++    let key: String = random.iter().map(|b| format!("{b:02x}")).collect();
++    let mut file = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path)?;
++    file.write_all(key.as_bytes())?;
++    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600))?;
++    Ok(key)
++}
++
++fn keys_equal(a: &[u8], b: &[u8]) -> bool {
++    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
++}
++
++async fn refuse(stream: &mut TcpStream, message: &str) {
++    let bytes = message.as_bytes();
++    let len = bytes.len().min(u16::MAX as usize) as u16;
++    let mut reply = vec![1u8];
++    reply.extend_from_slice(&len.to_le_bytes());
++    reply.extend_from_slice(&bytes[..len as usize]);
++    let _ = stream.write_all(&reply).await;
++}
++
++fn content_id_valid(id: &str) -> bool {
++    uuid::Uuid::parse_str(id).is_ok_and(|parsed| parsed.hyphenated().to_string() == id)
++}
++
++async fn serve(
++    mut stream: TcpStream,
++    key: Arc<String>,
++    client: reqwest::Client,
++    tokens: Arc<TokenManager>,
++    market: String,
++    service_socket: Arc<String>,
++) -> std::io::Result<()> {
++    let mut presented = [0u8; 64];
++    let mut op = [0u8; 1];
++    tokio::time::timeout(std::time::Duration::from_secs(10), async {
++        stream.read_exact(&mut presented).await?;
++        stream.read_exact(&mut op).await
++    })
++    .await
++    .map_err(|_| std::io::Error::new(std::io::ErrorKind::TimedOut, "no request"))??;
++    if !keys_equal(&presented, key.as_bytes()) {
++        return Err(std::io::Error::new(std::io::ErrorKind::PermissionDenied, "wrong pairing key"));
++    }
++    match op[0] {
++        b'K' => {
++            let mut id = [0u8; 36];
++            stream.read_exact(&mut id).await?;
++            let id = String::from_utf8_lossy(&id).to_string();
++            if !content_id_valid(&id) {
++                refuse(&mut stream, "malformed content id").await;
++                return Ok(());
++            }
++            match get_license(&client, &tokens, id.clone(), market, None, false).await {
++                Ok((device_key, license)) => {
++                    let mut keys = license.content_keys.into_iter();
++                    let (Some((_, packed)), None) = (keys.next(), keys.next()) else {
++                        refuse(&mut stream, "unexpected number of content keys").await;
++                        return Ok(());
++                    };
++                    match packed.unpack(&device_key) {
++                        Ok(content_key) => {
++                            let mut reply = [0u8; 33];
++                            reply[1..].copy_from_slice(&content_key[..]);
++                            let result = stream.write_all(&reply).await;
++                            reply.fill(0);
++                            eprintln!("playden-bridge: licensed {id} for the console");
++                            result?;
++                        }
++                        Err(_) => refuse(&mut stream, "the license does not unpack with this device").await,
++                    }
++                }
++                Err(error) => refuse(&mut stream, &error).await,
++            }
++        }
++        b'X' => {
++            let socket = service_socket.as_str();
++            let mut service = UnixStream::connect(socket).await.map_err(|error| {
++                std::io::Error::new(error.kind(), format!("xodus-service is not running at {socket}: {error}"))
++            })?;
++            tokio::io::copy_bidirectional(&mut stream, &mut service).await?;
++        }
++        _ => return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "unknown request")),
++    }
++    Ok(())
++}
++
++pub async fn bridge(
++    client: &reqwest::Client,
++    tokens: TokenManager,
++    listen: String,
++    market: Option<String>,
++    service_socket: Option<String>,
++) -> ExitCode {
++    // DroidDeck runs xodus-service in its own runtime directory; elsewhere it is $XDG_RUNTIME_DIR/xodus.sock.
++    let service_socket = Arc::new(service_socket.unwrap_or_else(|| {
++        format!("{}/xodus.sock", std::env::var("XDG_RUNTIME_DIR").unwrap_or_else(|_| "/tmp".into()))
++    }));
++    let key = match pairing_key() {
++        Ok(key) => Arc::new(key),
++        Err(error) => {
++            eprintln!("Cannot read the pairing key: {error}");
++            return ExitCode::FAILURE;
++        }
++    };
++    let listener = match TcpListener::bind(&listen).await {
++        Ok(listener) => listener,
++        Err(error) => {
++            eprintln!("Cannot listen on {listen}: {error}");
++            return ExitCode::FAILURE;
++        }
++    };
++    let tokens = Arc::new(tokens);
++    let market = market.unwrap_or_else(|| "neutral".into());
++    println!("playden-bridge listening on {listen}. Keep this running while you play on the console.");
++    loop {
++        let (stream, peer) = match listener.accept().await {
++            Ok(accepted) => accepted,
++            Err(error) => {
++                eprintln!("playden-bridge: accept failed: {error}");
++                continue;
++            }
++        };
++        let _ = stream.set_nodelay(true);
++        let (key, client, tokens, market) = (key.clone(), client.clone(), tokens.clone(), market.clone());
++        let service_socket = service_socket.clone();
++        tokio::spawn(async move {
++            if let Err(error) = serve(stream, key, client, tokens, market, service_socket).await {
++                eprintln!("playden-bridge: {peer}: {error}");
++            }
++        });
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn image(path: &str, length: u64) -> ExportImage {
++        ExportImage {
++            path: path.into(),
++            length,
++            region_id: 0x1f,
++            vduid: [0, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77],
++            units: (0..length.div_ceil(4096) as u32).map(|i| 1000 + i).collect(),
++        }
++    }
++
++    #[test]
++    fn manifest_matches_the_console_format() {
++        let images = vec![image("Dungeons.exe", 4096), image("Dungeons/Binaries/WinGDK/Shipping.exe", 8193)];
++        let (text, units) =
++            render_manifest("01234567-89ab-cdef-0123-456789abcdef", "Dungeons/Binaries/WinGDK/Shipping.exe", &images)
++                .unwrap();
++        assert_eq!(
++            text,
++            "playden-xbox-manifest\t1\ncontent-id\t01234567-89ab-cdef-0123-456789abcdef\n\
++             entry\tDungeons/Binaries/WinGDK/Shipping.exe\n\
++             image\tDungeons.exe\t4096\t1f\t0011223344556677\t0\t1\n\
++             image\tDungeons/Binaries/WinGDK/Shipping.exe\t8193\t1f\t0011223344556677\t1\t3\n"
++        );
++        assert_eq!(units.len(), 4 * 4);
++        assert_eq!(&units[4..8], &1000u32.to_le_bytes());
++    }
++
++    #[test]
++    fn entry_prefers_the_gdk_shipping_executable() {
++        let images = vec![image("Dungeons.exe", 4096), image("Dungeons/Binaries/WinGDK/Shipping.exe", 4096)];
++        assert_eq!(choose_entry(&images, None).unwrap(), "Dungeons/Binaries/WinGDK/Shipping.exe");
++        assert_eq!(choose_entry(&images, Some("dungeons.EXE")).unwrap(), "Dungeons.exe");
++        assert!(choose_entry(&images, Some("Other.exe")).is_err());
++        let two = vec![image("A.exe", 1), image("B.exe", 1)];
++        assert!(choose_entry(&two, None).is_err());
++    }
++
++    #[test]
++    fn manifest_refuses_inconsistent_images() {
++        let mut bad = image("A.exe", 8192);
++        bad.units.pop();
++        assert!(render_manifest("01234567-89ab-cdef-0123-456789abcdef", "A.exe", &[bad]).is_err());
++        assert!(render_manifest("01234567-89ab-cdef-0123-456789abcdef", "B.exe", &[image("A.exe", 1)]).is_err());
++    }
++
++    #[test]
++    fn content_ids_must_be_canonical() {
++        assert!(content_id_valid("01234567-89ab-cdef-0123-456789abcdef"));
++        assert!(!content_id_valid("01234567-89AB-cdef-0123-456789abcdef"));
++        assert!(!content_id_valid("../../../../etc/passwd-0123456789ab"));
++    }
++}
+diff --git a/crates/xodus-cli/src/commands/run.rs b/crates/xodus-cli/src/commands/run.rs
+index bec53ba..3cfc71d 100644
+--- a/crates/xodus-cli/src/commands/run.rs
++++ b/crates/xodus-cli/src/commands/run.rs
+@@ -297,7 +297,7 @@ fn launch_image_error(name: &str, operation: &str, error: std::io::Error) -> std
+     std::io::Error::new(error.kind(), format!("package image {shown:?}: {operation}: {error}"))
+ }
+ 
+-async fn open_launch_image(path: &Path, name: &str, content: &SegmentFile) -> std::io::Result<File> {
++pub(crate) async fn open_launch_image(path: &Path, name: &str, content: &SegmentFile) -> std::io::Result<File> {
+     let expected = content.stored_length().map_err(|e| launch_image_error(name, "invalid metadata", e))?;
+     let file = File::open(path).await.map_err(|e| launch_image_error(name, "could not open local file", e))?;
+     let metadata = file.metadata().await.map_err(|e| launch_image_error(name, "could not inspect local file", e))?;
+@@ -383,7 +383,7 @@ async fn prepare_plain_launch_entry(
+     Ok(Some((actual_name.clone(), inherit_launch_image(file, &actual_name)?)))
+ }
+ 
+-fn merge_plain_launch_files(files: &mut HashMap<String, SegmentFile>, plain: HashMap<String, SegmentFile>) {
++pub(crate) fn merge_plain_launch_files(files: &mut HashMap<String, SegmentFile>, plain: HashMap<String, SegmentFile>) {
+     let known: HashSet<String> = files.keys().map(|name| name.to_ascii_lowercase()).collect();
+     for (name, content) in plain {
+         // A plain-region read must never override an encrypted declaration or
+@@ -555,7 +555,7 @@ fn checked_relative_path(name: &str) -> std::io::Result<PathBuf> {
+ 
+ // Resolve physical Linux names independently from Windows package metadata.
+ // Preserve aliases inside the package, but never follow a path outside it.
+-fn resolve_package_file(root: &Path, name: &str) -> std::io::Result<PathBuf> {
++pub(crate) fn resolve_package_file(root: &Path, name: &str) -> std::io::Result<PathBuf> {
+     let relative = checked_relative_path(name)?;
+     let base = root.canonicalize()?;
+     let mut current = base.clone();
+diff --git a/crates/xodus-cli/src/main.rs b/crates/xodus-cli/src/main.rs
+index 855f667..93ba229 100644
+--- a/crates/xodus-cli/src/main.rs
++++ b/crates/xodus-cli/src/main.rs
+@@ -42,6 +42,28 @@ enum SubCommand {
+         )]
+         dry_run: bool,
+     },
++    #[cfg(unix)]
++    #[command(about = "Prepare an installed game for Playden on a PS5 (writes playden-xbox.* into its folder; decrypts nothing)")]
++    PlaydenExport {
++        #[clap(help = "The game's installation folder")]
++        source: String,
++        #[arg(short, long, help = "Executable the console starts, relative to the folder (default: the GDK shipping executable)")]
++        exe: Option<String>,
++        #[arg(long, help = "This phone's IPv4 address on the home network; also writes the console's pairing file")]
++        bridge_host: Option<String>,
++        #[arg(long, default_value_t = crate::commands::playden::DEFAULT_PORT)]
++        port: u16,
++    },
++    #[cfg(unix)]
++    #[command(about = "Serve Playden consoles on the home network: per-launch content keys and xodus-service access")]
++    PlaydenBridge {
++        #[arg(long, default_value_t = format!("0.0.0.0:{}", crate::commands::playden::DEFAULT_PORT))]
++        listen: String,
++        #[arg(short, long)]
++        market: Option<String>,
++        #[arg(long, help = "xodus-service socket the console's XGameRuntime talks to (default: $XDG_RUNTIME_DIR/xodus.sock)")]
++        service_socket: Option<String>,
++    },
+     #[command(about = "Dump CIKs for use with XvdTool")]
+     License {
+         #[clap(help = "Content Id of a license")]
+@@ -302,6 +324,11 @@ async fn main() -> ExitCode {
+         webview::enable_stdio();
+     }
+ 
++    // The export reads local package metadata only.
++    #[cfg(unix)]
++    if let SubCommand::PlaydenExport { source, exe, bridge_host, port } = &args.command {
++        return commands::playden::export(source.clone(), exe.clone(), bridge_host.clone(), *port).await;
++    }
+     // Public preflight must not activate a keyring, provision a device or sign in.
+     if let SubCommand::ResolvePackage { product, json: _, market, include_dlc } = &args.command {
+         return match package_plan::resolve(&client, &product.to_uppercase(), &market.to_uppercase()).await {
+@@ -369,6 +396,12 @@ async fn main() -> ExitCode {
+ 
+     let code = match args.command {
+         SubCommand::ResolvePackage { .. } => unreachable!(),
++        #[cfg(unix)]
++        SubCommand::PlaydenExport { .. } => unreachable!(),
++        #[cfg(unix)]
++        SubCommand::PlaydenBridge { listen, market, service_socket } => {
++            commands::playden::bridge(&client, tokens, listen, market, service_socket).await
++        }
+         SubCommand::Download {
+             product,
+             market,

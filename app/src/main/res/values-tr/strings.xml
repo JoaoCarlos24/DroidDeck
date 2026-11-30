@@ -3839,6 +3839,9 @@
     <string name="game_install_date">Yüklü</string>
     <string name="stores_xbox_update">Güncelle / doğrula</string>
     <string name="stores_xbox_manage">İçeriği yönet</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Güncellemeden önce bu Xbox oyununu kapatın.</string>
     <string name="stores_xbox_content_title">Xbox içeriği</string>
     <string name="stores_xbox_content_none">Bu oyun için lisanslı PC içerik paketi yok.</string>

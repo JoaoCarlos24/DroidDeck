@@ -129,6 +129,8 @@ import com.droiddeck.launcher.stores.xbox.XboxContent
 import com.droiddeck.launcher.stores.xbox.xboxCloud
 import com.droiddeck.launcher.stores.xbox.xboxPc
 import com.droiddeck.launcher.stores.xbox.XboxRuntime
+import com.droiddeck.launcher.stores.xbox.PlaydenBridge
+import com.droiddeck.launcher.stores.xbox.PlaydenUi
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -581,6 +583,14 @@ internal fun GameActions(
                                 .onFailure { StoresState.problems[Store.XBOX] = it.message ?: ctx.getString(R.string.stores_xbox_close_first) }
                         }
                         SecondaryButton(stringResource(R.string.stores_xbox_manage), enabled = download == null) { XboxContent.manage(ctx, installed) }
+                        // Playden (PS5): export this game for the console and serve its launches.
+                        SecondaryButton(stringResource(R.string.stores_xbox_ps5_export), enabled = download == null) {
+                            PlaydenUi.run(ctx) { PlaydenBridge.export(ctx, installed) }
+                        }
+                        SecondaryButton(stringResource(if (PlaydenBridge.active.value) R.string.stores_xbox_ps5_bridge_stop
+                            else R.string.stores_xbox_ps5_bridge_start)) {
+                            if (PlaydenBridge.active.value) PlaydenBridge.stop() else PlaydenUi.run(ctx) { PlaydenBridge.start(ctx) }
+                        }
                     }
                     if (store == Store.BATTLENET) {
                         if (installed != null && id != null) {

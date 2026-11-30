@@ -3839,6 +3839,9 @@
     <string name="game_install_date">Asennettu</string>
     <string name="stores_xbox_update">Päivitä / tarkista</string>
     <string name="stores_xbox_manage">Hallitse sisältöä</string>
+    <string name="stores_xbox_ps5_export">Prepare for PS5 (Playden)</string>
+    <string name="stores_xbox_ps5_bridge_start">Start PS5 bridge</string>
+    <string name="stores_xbox_ps5_bridge_stop">Stop PS5 bridge</string>
     <string name="stores_xbox_close_first">Sulje tämä Xbox-peli ennen päivittämistä.</string>
     <string name="stores_xbox_content_title">Xbox-sisältö</string>
     <string name="stores_xbox_content_none">Tälle pelille ei ole lisensoituja PC-sisältöpaketteja.</string>
